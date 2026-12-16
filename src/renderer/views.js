@@ -257,6 +257,69 @@ function peopleModal() {
 }
 
 // ======================= BUDGET =======================
+const BUDGET_COLORS = ['#135f6e', '#e07a52', '#caa43f', '#7a9e7e', '#9a6a8e', '#5b8ca8', '#d58aa0', '#b5744f', '#6b7bb0', '#4f9d8c', '#c77d5a', '#8a8f98'];
+function budgetDonut(cats) {
+  const data = cats.filter(c => c.committed > 0).map(c => ({ name: c.name, v: c.committed, over: c.over }));
+  const total = data.reduce((s, d) => s + d.v, 0);
+  if (!total) return '';
+  const R = 80, r = 50, cx = 94, cy = 94;
+  let segs;
+  if (data.length === 1) {
+    segs = `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${BUDGET_COLORS[0]}" stroke-width="${R - r}"><title>${esc(data[0].name)}: ${money(data[0].v)}</title></circle>`;
+  } else {
+    let a = -Math.PI / 2; const parts = [];
+    data.forEach((d, i) => {
+      const frac = d.v / total, a2 = a + frac * 2 * Math.PI, large = frac > 0.5 ? 1 : 0;
+      const x1 = cx + R * Math.cos(a), y1 = cy + R * Math.sin(a), x2 = cx + R * Math.cos(a2), y2 = cy + R * Math.sin(a2);
+      const xr1 = cx + r * Math.cos(a2), yr1 = cy + r * Math.sin(a2), xr2 = cx + r * Math.cos(a), yr2 = cy + r * Math.sin(a);
+      parts.push(`<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${R} ${R} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L${xr1.toFixed(1)} ${yr1.toFixed(1)} A${r} ${r} 0 ${large} 0 ${xr2.toFixed(1)} ${yr2.toFixed(1)} Z" fill="${BUDGET_COLORS[i % BUDGET_COLORS.length]}"><title>${esc(d.name)}: ${money(d.v)}</title></path>`);
+      a = a2;
+    });
+    segs = parts.join('');
+  }
+  const legend = data.map((d, i) => `<div class="lg-row"><span class="lg-dot" style="background:${BUDGET_COLORS[i % BUDGET_COLORS.length]}"></span><span class="lg-name">${esc(d.name)}${d.over ? ' <span class="pill bad" style="padding:0 6px">over</span>' : ''}</span><span class="lg-val">${money(d.v)} <span class="muted">· ${Math.round(d.v / total * 100)}%</span></span></div>`).join('');
+  return `<div class="card budget-chart" style="margin-bottom:18px">
+    <div class="card-head"><h3>Where your money goes</h3><span class="small muted">By committed spend · ${money(total)} total</span></div>
+    <div class="donut-wrap">
+      <svg viewBox="0 0 188 188" width="176" height="176" class="donut" aria-label="Spending by category">${segs}
+        <text x="${cx}" y="${cy - 4}" text-anchor="middle" class="donut-c1">${money(total)}</text>
+        <text x="${cx}" y="${cy + 14}" text-anchor="middle" class="donut-c2">committed</text></svg>
+      <div class="lg">${legend}</div>
+    </div></div>`;
+}
+const LANE_COLORS = { 'Couple': '#135f6e', 'Family': '#caa43f', 'Coordinator': '#e07a52', 'Entourage': '#9a6a8e', 'Guests': '#5b8ca8', 'Hair & Makeup': '#d58aa0', 'Food': '#7a9e7e', 'Suppliers': '#b5744f', 'Program': '#6b7bb0', 'Other': '#8a8f98' };
+const laneColor = (l) => LANE_COLORS[l] || '#8a8f98';
+function buildScheduleBoard(laneFilter) {
+  const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  let items = S.timeline.filter(x => x.time && (!laneFilter || x.lane === laneFilter));
+  const untimed = S.timeline.filter(x => !x.time && (!laneFilter || x.lane === laneFilter)).length;
+  if (!items.length) return `<div class="card empty"><div class="big">Nothing to plot yet</div><p>Add moments with a time${untimed ? ', or set times on your untimed moments,' : ''} and they'll appear on the schedule.</p></div>`;
+  const mins = items.map(x => toMin(x.time));
+  let start = Math.floor(Math.min(...mins) / 60) * 60, end = Math.ceil((Math.max(...mins) + 30) / 60) * 60;
+  if (end - start < 120) end = start + 120;
+  const PPM = 2.1, H = (end - start) * PPM;
+  const present = TIMELINE_LANES.filter(l => items.some(x => x.lane === l));
+  const hasOther = items.some(x => !TIMELINE_LANES.includes(x.lane));
+  const cols = (laneFilter ? present : present).concat(hasOther ? ['Other'] : []);
+  const hhmm = (t) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  let gLines = '', cLines = '';
+  for (let t = start; t <= end; t += 60) { const top = (t - start) * PPM; gLines += `<div class="sb-hr" style="top:${top}px"><span>${fmtTime(hhmm(t))}</span></div>`; cLines += `<div class="sb-hr" style="top:${top}px"></div>`; }
+  const colHtml = cols.map(l => {
+    const its = items.filter(x => (cols.includes(x.lane) ? x.lane : 'Other') === l).sort((a, b) => a.time.localeCompare(b.time));
+    const cards = its.map(x => {
+      const top = (toMin(x.time) - start) * PPM;
+      return `<div class="sb-card" style="top:${top}px;border-left-color:${laneColor(l)}" title="${esc(x.title)}">
+        <div class="sb-time">${fmtTime(x.time)}</div>
+        <div class="sb-title">${esc(x.title || '(untitled)')}</div>
+        ${x.location ? `<div class="sb-meta">${ic('pin')} ${esc(x.location)}</div>` : ''}
+        ${x.lead ? `<div class="sb-meta">${ic('users')} ${esc(leadName(x.lead))}</div>` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="sb-col"><div class="sb-colhead" style="--lc:${laneColor(l)}">${esc(l)}<span class="sb-n">${its.length}</span></div><div class="sb-track" style="height:${H}px">${cLines}${cards}</div></div>`;
+  }).join('');
+  return `<div class="sb-wrap"><div class="sb-gutter"><div class="sb-colhead ghost">Time</div><div class="sb-track" style="height:${H}px">${gLines}</div></div><div class="sb-cols">${colHtml}</div></div>
+  ${untimed ? `<p class="small muted" style="margin-top:10px">${untimed} moment${untimed > 1 ? 's' : ''} without a time ${untimed > 1 ? "aren't" : "isn't"} shown here - add a time in List view to place ${untimed > 1 ? 'them' : 'it'} on the schedule.</p>` : ''}`;
+}
 function viewBudget() {
   const b = budgetCalc();
   const usedPct = pct(b.committed, b.total);
@@ -275,6 +338,7 @@ function viewBudget() {
     <div class="card stat"><span class="k">Paid so far</span><span class="v">${money(b.paid)}</span><span class="s">${money(b.balance)} still to pay</span></div>
     <div class="card stat"><span class="k">Savings</span><span class="v">${money(b.saved)}</span><span class="s">${needSave > 0 && d > 0 ? `Save ${money(needSave / d)}/day or ${money(needSave / Math.max(1, d / 30.4))}/month` : needSave > 0 ? money(needSave) + ' short' : 'Balance fully covered 🎉'}</span></div>
   </div>
+  ${budgetDonut(b.cats)}
   ${b.cats.map(c => {
     const p = pct(c.committed, c.expected);
     return `<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden">
@@ -449,7 +513,7 @@ function bookedForm(booked) {
     <div class="row" style="margin-top:14px;gap:6px"><select id="newDishMeal" style="width:auto;min-width:120px">${MEALS.map(m => `<option value="${m[0]}">${m[1]}</option>`).join('')}</select><input type="text" id="newDish" placeholder="Add a dish e.g. Beef caldereta" style="flex:1" data-enter="addDish"><button class="btn sm" data-act="addDish">${ic('plus')} Add dish</button></div>
   </div>
   ${booked.length ? `
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap"><div class="small muted">For each booked supplier, set how many crew you'll feed, tick which meals you'll provide, then pick their dishes. This fills in each supplier's card.</div><button class="btn sm" data-act="copyCrewForm">${ic('clipboard')} Copy form to share</button></div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap"><div class="small muted">For each booked supplier, set how many crew you'll feed, tick which meals you'll provide, then pick their dishes. This fills in each supplier's card.</div><button class="btn sm" data-act="shareCrewForm">${ic('upload')} Create a shareable form</button></div>
     <div class="grid g2">${booked.map(s => crewCard(s, menu)).join('')}</div>`
     : `<div class="card empty"><div class="big">No booked suppliers yet</div><p>Book a supplier first and it appears here so you can set their crew meals.</p><button class="btn primary" data-act="go" data-page="suppliers">${ic('search')} Go to Supplier Search</button></div>`}`;
 }
@@ -629,18 +693,25 @@ function inviteMessage(g) {
 // ======================= DAY-OF TIMELINE =======================
 function viewTimeline() {
   const lane = fval('o_lane');
+  const view = fval('o_view') || 'board';
   const list = S.timeline.filter(x => !lane || x.lane === lane).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  return `<div class="page-head"><div class="grow"><h1>Day-of timeline ${help('This becomes the printable run sheet for your coordinator, suppliers and entourage.')}</h1><p>The minute-by-minute plan for the big day. Set who handles each moment - it goes into the Coordinator, Maid of Honor and Best Man packets automatically.</p></div>
+  const head = `<div class="page-head"><div class="grow"><h1>Day-of timeline ${help('This becomes the printable run sheet for your coordinator, suppliers and entourage.')}</h1><p>The minute-by-minute plan for the big day. The Schedule view shows what's happening, when, and who's on it - side by side, so overlaps are easy to spot. Set who handles each moment and it flows into the Coordinator, Maid of Honor and Best Man packets.</p></div>
     <button class="btn" data-act="go" data-page="print">${ic('printer')} Print</button><button class="btn primary" data-act="addTimeline">${ic('plus')} Add moment</button></div>
-  <div class="chips" style="margin-bottom:12px"><button class="chip ${!lane ? 'on' : ''}" data-act="filter" data-key="o_lane" data-val="">All</button>${TIMELINE_LANES.map(l => `<button class="chip ${lane === l ? 'on' : ''}" data-act="filter" data-key="o_lane" data-val="${l}">${l}<span class="n">${S.timeline.filter(x => x.lane === l).length}</span></button>`).join('')}</div>
-  ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:120px">Time</th><th>What happens</th><th>Group</th><th>Handled by</th><th>Where</th><th></th></tr></thead><tbody>
+  <div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+    <div class="chips" style="margin:0"><button class="chip ${!lane ? 'on' : ''}" data-act="filter" data-key="o_lane" data-val="">All</button>${TIMELINE_LANES.map(l => `<button class="chip ${lane === l ? 'on' : ''}" data-act="filter" data-key="o_lane" data-val="${l}">${l}<span class="n">${S.timeline.filter(x => x.lane === l).length}</span></button>`).join('')}</div>
+    <div class="seg"><button class="seg-btn ${view === 'board' ? 'on' : ''}" data-act="filter" data-key="o_view" data-val="board">${ic('clock')} Schedule</button><button class="seg-btn ${view === 'list' ? 'on' : ''}" data-act="filter" data-key="o_view" data-val="list">${ic('list')} List</button></div>
+  </div>
+  ${!S.timeline.length ? '<div class="card empty"><div class="big">No timeline yet</div><p>Add moments, or load our suggested schedule based on your ceremony time.</p><button class="btn primary" data-act="loadTimeline">Load suggested timeline</button></div>' : ''}`;
+  if (!S.timeline.length) return head;
+  if (view === 'board') return head + buildScheduleBoard(lane);
+  return head + `${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:120px">Time</th><th>What happens</th><th>Group</th><th>Handled by</th><th>Where</th><th></th></tr></thead><tbody>
   ${list.map(x => `<tr><td><input type="time" value="${esc(x.time)}" data-chg="tlField" data-field="time" data-id="${x.id}"></td>
     <td><input type="text" value="${esc(x.title)}" data-chg="tlField" data-field="title" data-id="${x.id}"></td>
     <td><select class="inline" data-chg="tlField" data-field="lane" data-id="${x.id}">${opt(TIMELINE_LANES, x.lane)}</select></td>
     <td><select class="inline" data-chg="tlField" data-field="lead" data-id="${x.id}"><option value=""> - </option>${opt(LEADS, x.lead)}</select></td>
     <td><input type="text" value="${esc(x.location)}" data-chg="tlField" data-field="location" data-id="${x.id}" placeholder="Room / area"></td>
     <td class="actions"><button class="icon-btn del" data-act="delTimeline" data-id="${x.id}">${ic('trash')}</button></td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="card empty"><div class="big">No timeline yet</div><p>Add moments, or load our suggested schedule based on your ceremony time.</p><button class="btn primary" data-act="loadTimeline">Load suggested timeline</button></div>'}`;
+  </tbody></table></div>` : `<div class="card empty"><div class="big">Nothing in ${esc(lane)}</div><p>Add a moment to this group, or switch the filter to All.</p></div>`}`;
 }
 
 // ======================= CHECKLISTS / KITS =======================

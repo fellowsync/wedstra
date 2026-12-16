@@ -53,6 +53,8 @@ function make({ backendUrl, sharedSecret }) {
     heartbeat: (p) => call('heartbeat', p),
     activate: (p) => call('activate', p),
     deactivate: (p) => call('deactivate', p),
+    pullData: (p) => call('pullData', p),
+    pushData: (p) => call('pushData', p),
     tamper: (p) => call('tamper', p),
     event: (p) => call('event', p),
     // owner-only (ownerKey never ships to couples; the owner types it in Owner Studio)

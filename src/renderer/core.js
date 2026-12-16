@@ -111,6 +111,7 @@ function applyTheme() {
   r.setProperty('--accent-strong', dark ? mix(accent, '#ffffff', .2) : mix(accent, '#000000', .25));
   const darkVars = { '--good-soft': '#1f3a2a', '--warn-soft': '#3d3220', '--bad-soft': '#3f2421', '--good-ink': '#8fd3a6', '--warn-ink': '#f0c27a', '--bad-ink': '#f2a59c', '--good': '#6cc28a', '--warn': '#e0a84a', '--bad': '#ec7a6e' };
   Object.entries(darkVars).forEach(([k, v]) => dark ? r.setProperty(k, v) : r.removeProperty(k));
+  applyCustomFonts();
   r.setProperty('--serif', headingFont());
   r.setProperty('--sans', bodyFont());
 }
@@ -127,15 +128,26 @@ const FONT_OPTIONS = {
   trebuchet: { label: 'Trebuchet (rounded sans)', stack: "'Trebuchet MS',Verdana,sans-serif" }
 };
 const DEFAULT_FONTS = { heading: 'ultra', body: 'slabo' };
-function fontStack(key) { return (FONT_OPTIONS[key] || FONT_OPTIONS.ultra).stack; }
+function fontStack(key) {
+  if (key && key.indexOf('custom:') === 0) { const id = key.slice(7); const cf = (S.setup.customFonts || []).find(f => f.id === id); return cf ? `'wuf-${id}',Georgia,serif` : FONT_OPTIONS.ultra.stack; }
+  return (FONT_OPTIONS[key] || FONT_OPTIONS.ultra).stack;
+}
 function headingFont() { return fontStack((S.setup.fonts || DEFAULT_FONTS).heading || 'ultra'); }
 function bodyFont() { return fontStack((S.setup.fonts || DEFAULT_FONTS).body || 'slabo'); }
+// built-in + uploaded fonts, for the Settings pickers
+function fontChoices() { return Object.entries(FONT_OPTIONS).map(([k, f]) => [k, f.label]).concat((S.setup.customFonts || []).map(f => ['custom:' + f.id, f.name + ' (yours)'])); }
+function applyCustomFonts() {
+  const faces = (S.setup.customFonts || []).map(f => `@font-face{font-family:'wuf-${f.id}';src:url('${f.dataUrl}');font-display:swap}`).join('');
+  let el = document.getElementById('wuf-faces');
+  if (faces) { if (!el) { el = document.createElement('style'); el.id = 'wuf-faces'; document.head.appendChild(el); } el.textContent = faces; }
+  else if (el) { el.textContent = ''; }
+}
 
 // ---------- state + storage ----------
 let S = null;
 const blankState = () => ({
   version: 1,
-  setup: { done: false, ownerEmail: '', partner1: '', partner2: '', weddingDate: '', ceremonyTime: '', venue: '', city: '', budget: 0, guestTarget: 0, currency: '₱', logo: '', monogram: '', theme: { preset: 'wedstra', accent: '' }, fonts: { heading: 'ultra', body: 'slabo' }, rsvpLink: '', inviteTemplate: '' },
+  setup: { done: false, ownerEmail: '', partner1: '', partner2: '', weddingDate: '', ceremonyTime: '', venue: '', city: '', budget: 0, guestTarget: 0, currency: '₱', logo: '', monogram: '', theme: { preset: 'wedstra', accent: '' }, fonts: { heading: 'ultra', body: 'slabo' }, customFonts: [], rsvpLink: '', inviteTemplate: '' },
   people: [], tasks: [],
   budget: { categories: [], items: [], savings: [] },
   suppliers: [], guests: [], entourage: [], timeline: [], questions: [], music: [], checklists: [],
@@ -148,11 +160,29 @@ const blankState = () => ({
   seating: { tables: [] },
   venues: { location: '', kind: 'wedding venue', shortlist: [] },
   ui: { tourDone: false, filters: {} },
+  sync: { room: '', rev: 0, cols: {}, pushedCols: {}, joinedRoom: '' },
   meta: { created: new Date().toISOString(), updated: null }
 });
+// ---------- live sync (two devices on one code) ----------
+// Each top-level section carries a "last changed" timestamp so two people editing
+// different sections (e.g. budget vs guests) both keep their work. Same-section
+// simultaneous edits resolve by newest.
+const SYNC_KEYS = ['setup', 'people', 'tasks', 'budget', 'suppliers', 'guests', 'entourage', 'timeline', 'questions', 'music', 'checklists', 'roles', 'duties', 'instructions', 'photos', 'flowers', 'hmua', 'boards', 'campaigns', 'crewMenu', 'gifts', 'registry', 'ceremony', 'details', 'seating', 'venues', 'crm', 'email'];
+function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; }
+let _lastColHash = {};
+function stampCols() {
+  if (!S || !S.sync) return;
+  S.sync.cols = S.sync.cols || {};
+  for (const k of SYNC_KEYS) {
+    const h = hashStr(JSON.stringify(S[k] === undefined ? null : S[k]));
+    if (_lastColHash[k] === undefined) { _lastColHash[k] = h; }            // first sight: baseline only, no timestamp
+    else if (_lastColHash[k] !== h) { _lastColHash[k] = h; S.sync.cols[k] = Date.now(); } // real change: stamp it
+  }
+}
 let saveTimer = null;
 function save() {
   S.meta.updated = new Date().toISOString();
+  stampCols();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     try {
@@ -171,10 +201,12 @@ function migrate(d) {
   if (!d || typeof d !== 'object') return b;
   const out = { ...b, ...d };
   out.setup = { ...b.setup, ...(d.setup || {}), theme: { ...b.setup.theme, ...((d.setup || {}).theme || {}) }, fonts: { ...b.setup.fonts, ...((d.setup || {}).fonts || {}) } };
+  if (!Array.isArray(out.setup.customFonts)) out.setup.customFonts = [];
   out.budget = { ...b.budget, ...(d.budget || {}) };
   out.seating = { ...b.seating, ...(d.seating || {}) };
   out.venues = { ...b.venues, ...(d.venues || {}) };
   out.ui = { ...b.ui, ...(d.ui || {}), filters: { ...((d.ui || {}).filters || {}) } };
+  out.sync = { room: '', rev: 0, cols: {}, pushedCols: {}, joinedRoom: '', ...(d.sync || {}) }; out.sync.cols = out.sync.cols || {}; out.sync.pushedCols = out.sync.pushedCols || {};
   for (const k of ['people', 'tasks', 'suppliers', 'guests', 'entourage', 'timeline', 'questions', 'music', 'checklists', 'roles', 'duties', 'instructions', 'photos', 'flowers', 'hmua', 'boards', 'campaigns', 'crewMenu', 'gifts', 'registry']) if (!Array.isArray(out[k])) out[k] = [];
   out.ceremony = { type: '', steps: [], ...(d.ceremony || {}) }; if (!Array.isArray(out.ceremony.steps)) out.ceremony.steps = [];
   if (!out.crewMenu.length) out.crewMenu = [['Tapsilog', 'B'], ['Longsilog', 'B'], ['Pandesal & egg', 'B'], ['Chicken', 'L'], ['Pork', 'L'], ['Beef', 'L'], ['Vegetarian', 'L'], ['Chicken', 'D'], ['Pork', 'D'], ['Beef', 'D'], ['Vegetarian', 'D']].map((x, i) => ({ id: 'dish' + (i + 1), name: x[0], meal: x[1] }));

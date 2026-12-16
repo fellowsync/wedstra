@@ -205,9 +205,14 @@ function viewSettings() {
       <div style="margin:2px 0 16px">
         <b style="font-size:14px">Fonts</b>
         <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:8px">
-          <label class="field" style="flex:1;min-width:150px">Headings<select data-chg="setFont" data-slot="heading">${Object.entries(FONT_OPTIONS).map(([k, f]) => `<option value="${k}" ${(st.fonts && st.fonts.heading || 'ultra') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label>
-          <label class="field" style="flex:1;min-width:150px">Body text<select data-chg="setFont" data-slot="body">${Object.entries(FONT_OPTIONS).map(([k, f]) => `<option value="${k}" ${(st.fonts && st.fonts.body || 'slabo') === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label>
+          <label class="field" style="flex:1;min-width:150px">Headings<select data-chg="setFont" data-slot="heading">${fontChoices().map(([k, l]) => `<option value="${k}" ${(st.fonts && st.fonts.heading || 'ultra') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+          <label class="field" style="flex:1;min-width:150px">Body text<select data-chg="setFont" data-slot="body">${fontChoices().map(([k, l]) => `<option value="${k}" ${(st.fonts && st.fonts.body || 'slabo') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         </div>
+        <div class="row" style="gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+          <button class="btn sm" data-act="uploadFont">${ic('upload')} Upload your own font</button>
+          <span class="tiny muted">.ttf, .otf, .woff or .woff2 (woff2 is smallest)</span>
+        </div>
+        ${(st.customFonts && st.customFonts.length) ? `<div class="chips" style="margin-top:8px">${st.customFonts.map(f => `<span class="pill" style="padding-right:4px">${esc(f.name)} <button class="icon-btn del" data-act="delCustomFont" data-id="${f.id}" title="Remove" style="width:16px;height:16px;padding:0">${ic('x')}</button></span>`).join('')}</div>` : ''}
         <div class="card" style="box-shadow:var(--press);padding:14px 16px;margin-top:10px"><div style="font-family:var(--serif);font-size:22px;color:var(--accent-strong)">${esc(coupleNames() || 'Your names')}</div><div style="font-family:var(--sans);font-size:14px;color:var(--muted);margin-top:3px">This is how your pages, invites and downloaded documents will read. Your colors and fonts travel into every file you export.</div></div>
       </div>
       <div class="logo-drop"><div class="prev">${logoHtml()}</div><div style="flex:1"><b>Couple logo / photo</b><div class="row" style="margin-top:8px"><button class="btn sm" data-act="uploadLogo">${ic('upload')} Upload</button>${st.logo ? '<button class="btn sm ghost" data-act="removeLogo">Remove</button>' : ''}<input type="text" value="${esc(st.monogram)}" placeholder="Monogram (A&M)" data-chg="monogram" style="width:150px"></div></div></div>

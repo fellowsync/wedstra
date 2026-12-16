@@ -216,22 +216,10 @@ Object.assign(ACTIONS, {
   bookSupplier: (el) => { byId(S.suppliers, el.dataset.id).status = 'Booked'; save(); render(); toast('Moved to your booked suppliers'); },
   addDish: () => { const i = $('#newDish'); const v = (i && i.value || '').trim(); if (!v) return; const meal = ($('#newDishMeal') || {}).value || 'L'; S.crewMenu.push({ id: uid('dish'), name: v, meal }); save(); render(); },
   delDish: (el) => { S.crewMenu = S.crewMenu.filter(d => d.id !== el.dataset.id); syncCrewBudget(); save(); render(); },
-  copyCrewForm: () => {
+  shareCrewForm: async () => {
     const booked = S.suppliers.filter(s => s.status === 'Booked');
-    const ml = { B: 'Breakfast', L: 'Lunch', D: 'Dinner' };
-    const L = [`Crew meals - ${coupleNames()}${S.setup.weddingDate ? ' (' + fmtDate(S.setup.weddingDate) + ')' : ''}`, ''];
-    booked.forEach(s => {
-      const prov = [['B', s.mealB], ['L', s.mealL], ['D', s.mealD]].filter(m => m[1]).map(m => m[0]);
-      L.push(`${s.name || '(supplier)'} - crew to feed: ${num(s.crew) || '?'}${prov.length ? ' (' + prov.join('/') + ')' : ''}`);
-      if (!prov.length) { L.push('  No crew meals provided'); return; }
-      prov.forEach(code => {
-        const dishes = S.crewMenu.filter(d => (d.meal || 'L') === code);
-        L.push(`  ${ml[code]} options: ${dishes.map(d => d.name).join(', ') || '(none in menu)'}`);
-        const sel = (s.meals || []).filter(x => num(x.qty) > 0 && ((S.crewMenu.find(d => d.id === x.dishId) || {}).meal || 'L') === code);
-        if (sel.length) L.push('    Selected: ' + sel.map(x => (S.crewMenu.find(d => d.id === x.dishId) || {}).name + ' x' + num(x.qty)).join(', '));
-      });
-    });
-    copyText(L.join('\n')); toast('Crew-meal form copied - paste it to your suppliers');
+    if (!booked.length) { toast('Add a booked supplier first'); return; }
+    await saveOrShow(await buildCrewFormHtml(S), slug(coupleNames()) + '-crew-meal-form.html', 'Crew meal form');
   }
 });
 ENTERS.addDish = () => ACTIONS.addDish();
@@ -436,6 +424,18 @@ async function confirmImport(data, name) {
 Object.assign(CHANGES, {
   accent: (el) => { S.setup.theme.accent = el.value; applyTheme(); save(); render(); },
   setFont: (el) => { S.setup.fonts = S.setup.fonts || { heading: 'ultra', body: 'slabo' }; S.setup.fonts[el.dataset.slot] = el.value; applyTheme(); save(); render(); },
+  uploadFont: () => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.ttf,.otf,.woff,.woff2,font/*';
+    i.onchange = () => {
+      const f = i.files[0]; if (!f) return;
+      if (f.size > 3 * 1024 * 1024) return toast('Please use a font under 3 MB - a .woff2 is smallest');
+      const rd = new FileReader();
+      rd.onload = () => { const id = uid('ft'); const name = f.name.replace(/\.(ttf|otf|woff2?|)$/i, '') || 'My font'; S.setup.customFonts = S.setup.customFonts || []; S.setup.customFonts.push({ id, name, dataUrl: rd.result }); applyTheme(); save(); render(); toast('Font added - choose it in Headings or Body'); };
+      rd.onerror = () => toast('Could not read that font file'); rd.readAsDataURL(f);
+    };
+    i.click();
+  },
+  delCustomFont: (el) => { const id = el.dataset.id; S.setup.customFonts = (S.setup.customFonts || []).filter(f => f.id !== id); if (S.setup.fonts.heading === 'custom:' + id) S.setup.fonts.heading = 'ultra'; if (S.setup.fonts.body === 'custom:' + id) S.setup.fonts.body = 'slabo'; applyTheme(); save(); render(); },
   commsTab: (el) => setFilter('commsTab', el.dataset.v),
   monogram: (el) => { S.setup.monogram = el.value.trim(); save(); render(); }
 });
@@ -460,6 +460,7 @@ window.addEventListener('hashchange', () => { if (location.hash === '#owner' && 
   try { syncGiftBudget(); syncCrewBudget(); } catch (e) { /* ignore */ }
   if (!S.setup.done) { render(); showWizard(); return; }
   render();
+  if (typeof startSync === 'function') startSync();
   if (S.email.method === 'connected' && EMAIL_ACCT.connected) { setTimeout(() => syncReplies(true), 4000); setInterval(() => syncReplies(true), 15 * 60000); }
   if (LICENSE.state === 'expired') { lockoutScreen(); return; }
   if (!S.ui.tourDone) setTimeout(startTour, 500);

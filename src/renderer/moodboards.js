@@ -4,10 +4,10 @@ const BOARD_IDEAS = ['Overall vibe', 'Bride\'s look', 'Groom & entourage attire'
 let BOARD_OPEN = null;
 let LIGHTBOX = null;
 
-function fileToJpeg(file, max = 1200) {
+function fileToJpeg(file, max = 1000) {
   return new Promise((res) => {
     const r = new FileReader();
-    r.onload = () => { const img = new Image(); img.onload = () => { const sc = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); res({ src: c.toDataURL('image/jpeg', 0.8), w: c.width, h: c.height }); }; img.onerror = () => res(null); img.src = r.result; };
+    r.onload = () => { const img = new Image(); img.onload = () => { const sc = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); res({ src: c.toDataURL('image/jpeg', 0.72), w: c.width, h: c.height }); }; img.onerror = () => res(null); img.src = r.result; };
     r.onerror = () => res(null); r.readAsDataURL(file);
   });
 }

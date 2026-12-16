@@ -172,6 +172,111 @@ async function buildSeatFinderHtml(d) {
     `(${mountSeatFinder.toString()})(document.getElementById('seat-finder'), ${jsonForScript(D)});`);
 }
 
+// ---------- crew-meal form for booked suppliers (self-contained: supplier fills in crew count + meals needed) ----------
+function crewData(d) {
+  const ml = { B: 'Breakfast', L: 'Lunch', D: 'Dinner' };
+  const menu = { B: [], L: [], D: [] };
+  (d.crewMenu || []).forEach(x => { (menu[x.meal || 'L'] || menu.L).push(x.name); });
+  const sup = (d.suppliers || []).filter(s => s.status === 'Booked').map(s => ({
+    id: s.id, name: s.name || 'Supplier', cat: s.category || s.type || '',
+    crew: s.crew || '', needB: !!s.mealB, needL: !!s.mealL, needD: !!s.mealD
+  }));
+  return { couple: names(d), date: d.setup.weddingDate ? fmtDate(d.setup.weddingDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '', venue: d.setup.venue || '', replyTo: (d.setup && d.setup.email) || '', suppliers: sup, menu, ml, pal: planPalette(d) };
+}
+// this exact function is copied into the exported page
+function mountCrewForm(root, D) {
+  var P = D.pal, ml = D.ml, esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var css = '*{box-sizing:border-box}body{margin:0;background:' + P.bg + ';color:' + P.ink + ";font:16px/1.6 'Slabo 27px',Georgia,serif}"
+    + '.wrap{max-width:640px;margin:0 auto;padding:34px 18px 70px}'
+    + "h1{font-family:Ultra,Georgia,serif;font-weight:400;font-size:clamp(28px,6vw,40px);line-height:1.1;margin:0 0 4px;color:" + P.accent + '}'
+    + '.kick{letter-spacing:2px;text-transform:uppercase;font-size:12px;color:' + P.pop + ';margin-bottom:10px}'
+    + '.card{background:' + P.surface + ';border:1px solid ' + P.line + ';border-radius:18px;padding:22px;margin-top:18px;box-shadow:0 10px 34px rgba(0,0,0,.06)}'
+    + 'label{display:block;font-size:13px;font-weight:700;margin:0 0 6px}'
+    + 'select,input[type=number]{width:100%;padding:12px 13px;border:1px solid ' + P.line + ';border-radius:12px;font:inherit;background:' + P.bg + ';color:inherit}'
+    + '.meals{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}'
+    + '.chk{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid ' + P.line + ';border-radius:12px;cursor:pointer;font-weight:600;font-size:14px}'
+    + '.chk.on{border-color:' + P.accent + ';background:' + P.soft + ';color:' + P.accent + '}'
+    + '.mealblock{margin-top:14px;padding-top:14px;border-top:1px dashed ' + P.line + '}'
+    + '.mealblock h4{margin:0 0 8px;font-size:14px;color:' + P.accent + '}'
+    + '.dish{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:15px}'
+    + '.hint{font-size:13px;color:' + P.muted + '}'
+    + '.btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;margin-top:12px;background:' + P.accent + ';color:#fff}'
+    + '.btn.sec{background:transparent;color:' + P.accent + ';border:1px solid ' + P.line + '}'
+    + 'textarea{width:100%;min-height:70px;padding:11px;border:1px solid ' + P.line + ';border-radius:12px;font:inherit;background:' + P.bg + ';color:inherit}'
+    + '.ok{display:none;margin-top:14px;padding:12px 14px;border-radius:12px;background:' + P.soft + ';color:' + P.accent + ';font-weight:600;font-size:14px}';
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  var opts = D.suppliers.map(function (s, i) { return '<option value="' + i + '">' + esc(s.name) + (s.cat ? ' - ' + esc(s.cat) : '') + '</option>'; }).join('');
+  root.innerHTML = '<div class="wrap">'
+    + '<div class="kick">' + esc(D.couple) + (D.date ? ' &middot; ' + esc(D.date) : '') + '</div>'
+    + '<h1>Crew meal form</h1>'
+    + '<p class="hint">Hi! The couple will provide meals for your crew. Please tell us your crew size and which meals you&rsquo;ll need, then send it back.</p>'
+    + '<div class="card">'
+    + '<label>Which supplier are you?</label><select id="cf-sup"><option value="">Choose your business&hellip;</option>' + opts + '</select>'
+    + '<div id="cf-rest" style="display:none;margin-top:16px">'
+    + '<label>How many crew will you have? (total people to feed)</label><input id="cf-crew" type="number" min="0" placeholder="e.g. 8">'
+    + '<label style="margin-top:16px">Which meals will you need?</label><div class="meals" id="cf-meals"></div>'
+    + '<div id="cf-dishes"></div>'
+    + '<label style="margin-top:16px">Anything else we should know? (allergies, timing&hellip;)</label><textarea id="cf-notes" placeholder="Optional"></textarea>'
+    + '</div></div>'
+    + '<div id="cf-actions" style="display:none">'
+    + (D.replyTo ? '<button class="btn" id="cf-email">Email my answers to the couple</button>' : '')
+    + '<button class="btn sec" id="cf-copy">Copy my answers</button>'
+    + '<div class="ok" id="cf-ok">Thank you! Your answers are ready&mdash;send them back to the couple.</div>'
+    + '</div></div>';
+  var sel = root.querySelector('#cf-sup'), rest = root.querySelector('#cf-rest'), actions = root.querySelector('#cf-actions');
+  var mealsWrap = root.querySelector('#cf-meals'), dishesWrap = root.querySelector('#cf-dishes');
+  var state = { crew: '', meals: {}, dishes: {}, notes: '' };
+  function renderMeals(pre) {
+    mealsWrap.innerHTML = ['B', 'L', 'D'].map(function (c) { return '<span class="chk' + (state.meals[c] ? ' on' : '') + '" data-m="' + c + '">' + ml[c] + '</span>'; }).join('');
+    mealsWrap.querySelectorAll('.chk').forEach(function (el) { el.onclick = function () { var m = el.dataset.m; state.meals[m] = !state.meals[m]; renderMeals(); renderDishes(); }; });
+  }
+  function renderDishes() {
+    var html = '';
+    ['B', 'L', 'D'].forEach(function (c) {
+      if (!state.meals[c]) return;
+      var list = D.menu[c] || [];
+      html += '<div class="mealblock"><h4>' + ml[c] + ' &mdash; pick what you&rsquo;d like</h4>';
+      html += list.length ? list.map(function (n) {
+        var key = c + '|' + n, on = state.dishes[key] ? ' checked' : '';
+        return '<label class="dish"><input type="checkbox" data-d="' + esc(key) + '"' + on + '> ' + esc(n) + '</label>';
+      }).join('') : '<p class="hint">The couple will confirm the menu with you.</p>';
+      html += '</div>';
+    });
+    dishesWrap.innerHTML = html;
+    dishesWrap.querySelectorAll('input[data-d]').forEach(function (el) { el.onchange = function () { state.dishes[el.dataset.d] = el.checked; }; });
+  }
+  sel.onchange = function () {
+    var i = sel.value; if (i === '') { rest.style.display = actions.style.display = 'none'; return; }
+    var s = D.suppliers[i]; state.meals = { B: s.needB, L: s.needL, D: s.needD }; state.dishes = {};
+    root.querySelector('#cf-crew').value = s.crew || '';
+    rest.style.display = ''; actions.style.display = ''; renderMeals(); renderDishes();
+  };
+  root.querySelector('#cf-crew').oninput = function () { state.crew = this.value; };
+  root.querySelector('#cf-notes').oninput = function () { state.notes = this.value; };
+  function summary() {
+    var s = D.suppliers[sel.value] || {}, L = [];
+    L.push('Crew meals for ' + D.couple + (D.date ? ' (' + D.date + ')' : ''));
+    L.push('Supplier: ' + s.name + (s.cat ? ' - ' + s.cat : ''));
+    L.push('Crew to feed: ' + (root.querySelector('#cf-crew').value || '?'));
+    ['B', 'L', 'D'].forEach(function (c) {
+      if (!state.meals[c]) return;
+      var picks = Object.keys(state.dishes).filter(function (k) { return state.dishes[k] && k.indexOf(c + '|') === 0; }).map(function (k) { return k.split('|')[1]; });
+      L.push(ml[c] + ': yes' + (picks.length ? ' - ' + picks.join(', ') : ''));
+    });
+    if (!state.meals.B && !state.meals.L && !state.meals.D) L.push('(no meals selected)');
+    if (state.notes) L.push('Notes: ' + state.notes);
+    return L.join('\n');
+  }
+  var ok = root.querySelector('#cf-ok');
+  var copyBtn = root.querySelector('#cf-copy'); if (copyBtn) copyBtn.onclick = function () { var t = summary(); try { navigator.clipboard.writeText(t); } catch (e) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } ok.style.display = 'block'; };
+  var emailBtn = root.querySelector('#cf-email'); if (emailBtn) emailBtn.onclick = function () { var s = D.suppliers[sel.value] || {}; location.href = 'mailto:' + D.replyTo + '?subject=' + encodeURIComponent('Crew meals - ' + s.name) + '&body=' + encodeURIComponent(summary()); ok.style.display = 'block'; };
+}
+async function buildCrewFormHtml(d) {
+  const D = crewData(d);
+  return pageShell(`Crew meal form - ${D.couple}`, await fontCss(), '<div id="crew-form"></div>', `<meta name="robots" content="noindex">`,
+    `(${mountCrewForm.toString()})(document.getElementById('crew-form'), ${jsonForScript(D)});`);
+}
+
 async function buildWebsiteHtml(d) {
   const D = seatData(d), P = D.pal, st = d.setup, det = d.details || {};
   const loc = (det.locations || []).filter(l => l.name || l.address);

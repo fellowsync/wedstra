@@ -293,7 +293,7 @@ ipcMain.handle('license:activate', async (e, { email, code }) => {
     } catch (err) { /* offline - allow; a later heartbeat keeps a valid code active */ }
   }
   const lic = readJson(licensePath(), {});
-  Object.assign(lic, { email: String(email).trim(), code: String(code).trim(), activatedAt: new Date().toISOString() });
+  Object.assign(lic, { email: String(email).trim(), code: String(code).trim(), licenseId: v.licenseId, activatedAt: new Date().toISOString() });
   writeJsonAtomic(licensePath(), lic);
   return { ok: true, ...(await licenseStatus()) };
 });
@@ -305,6 +305,16 @@ ipcMain.handle('license:deactivate', async () => {
   return await licenseStatus();
 });
 // backend: owner tools + logging
+// live sync (two devices on one code share one wedding file in the owner's Drive)
+ipcMain.handle('sync:info', () => {
+  const lic = readJson(licensePath(), {});
+  if (!backend.configured() || !lic.code) return { enabled: false };
+  let room = lic.licenseId || '';
+  if (!room) { try { const v = verifyCode(lic.code, lic.email); if (v.ok) room = v.licenseId; } catch (e) { /* ignore */ } }
+  return { enabled: !!room, room };
+});
+ipcMain.handle('sync:pull', (e, room) => backend.pullData({ room }));
+ipcMain.handle('sync:push', (e, { room, rev, payload }) => backend.pushData({ room, rev, data: payload.data, cols: payload.cols }));
 ipcMain.handle('backend:ownerList', (e, ownerKey) => backend.ownerList(ownerKey));
 ipcMain.handle('backend:ownerSet', (e, { ownerKey, body }) => backend.ownerSet(ownerKey, body));
 ipcMain.handle('backend:event', (e, body) => { const m = appMeta(); return backend.event(Object.assign({ machineId: m.machineId, appVersion: m.appVersion, platform: m.platform }, body)); });
